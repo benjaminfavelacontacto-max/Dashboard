@@ -1,0 +1,485 @@
+import React, { useMemo, useState, useEffect } from "react";
+import { motion } from "framer-motion";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  Legend,
+  BarChart,
+  Bar,
+} from "recharts";
+
+/**
+ * Dashboard – Benjamin Favela / Poder Finanzas
+ * Estilo: Negro / Dorado (#111/#0b0c10 y #D4AF37) + blancos.
+ * Framework: React + Tailwind (preinstalado en canvas) + Recharts + Framer Motion.
+ * Single-file, portable. Sin shadcn para evitar paths.
+ */
+
+// Helpers ------------------------------------------------------------
+function currency(n) {
+  return n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+}
+
+function number(n) {
+  return n.toLocaleString("es-MX");
+}
+
+function futureValue({
+  principal,
+  annualRate,
+  years,
+  monthlyContribution = 0,
+  compoundsPerYear = 12,
+}) {
+  const r = annualRate / compoundsPerYear;
+  const n = years * compoundsPerYear;
+  const fvLump = principal * Math.pow(1 + r, n);
+  const fvContrib =
+    monthlyContribution > 0
+      ? monthlyContribution * ((Math.pow(1 + r, n) - 1) / r)
+      : 0;
+  return fvLump + fvContrib;
+}
+
+// Brand --------------------------------------------------------------
+const brand = {
+  bg: "#0b0c10",
+  panel: "#121317",
+  panelSoft: "#171a21",
+  gold: "#D4AF37",
+  goldSoft: "#e2c96f",
+  text: "#f5f6fa",
+  textDim: "#c8ccd6",
+  accent: "#ffffff",
+};
+
+// Components ---------------------------------------------------------
+const Card = ({ title, subtitle, right, className, children }) => (
+  <div
+    className={
+      "rounded-2xl shadow-lg p-5 " +
+      "border border-[#222630] " +
+      (className || "")
+    }
+    style={{ background: brand.panel }}
+  >
+    {(title || right || subtitle) && (
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          {title && (
+            <h3 className="text-lg font-semibold" style={{ color: brand.text }}>
+              {title}
+            </h3>
+          )}
+          {subtitle && (
+            <p className="text-xs" style={{ color: brand.textDim }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
+        {right}
+      </div>
+    )}
+    {children}
+  </div>
+);
+
+const Field = ({ label, value, onChange, step = 1, min = 0, suffix }) => (
+  <label className="flex flex-col gap-1 w-full">
+    <span className="text-xs" style={{ color: brand.textDim }}>{label}</span>
+    <div className="flex items-center gap-2 bg-black/20 rounded-xl px-3 py-2 border border-[#262b36]">
+      <input
+        className="bg-transparent outline-none w-full text-sm"
+        style={{ color: brand.text }}
+        type="number"
+        step={step}
+        min={min}
+        value={String(value)}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      {suffix && (
+        <span className="text-xs" style={{ color: brand.textDim }}>{suffix}</span>
+      )}
+    </div>
+  </label>
+);
+
+const TabButton = ({ active, onClick, children }) => (
+  <button
+    onClick={onClick}
+    className={
+      "px-4 py-2 rounded-xl border text-sm transition-all " +
+      (active
+        ? "border-yellow-400/60 bg-yellow-400/10"
+        : "border-[#252933] hover:bg-white/5")
+    }
+    style={{ color: brand.text }}
+  >
+    {children}
+  </button>
+);
+
+// Main ---------------------------------------------------------------
+export default function PoderFinanzasDashboard() {
+  const [tab, setTab] = useState(
+    "crecimiento" // "meta" | "comparador" | "dca"
+  );
+
+  // Inputs comunes para crecimiento
+  const [principal, setPrincipal] = useState(10000);
+  const [rate, setRate] = useState(12); // % anual
+  const [years, setYears] = useState(10);
+  const [monthly, setMonthly] = useState(1000);
+
+  // Comparador CETES vs SOFIPO
+  const [cetesRate, setCetesRate] = useState(10);
+  const [sofipoRate, setSofipoRate] = useState(14);
+
+  // DCA
+  const [dcaMonthly, setDcaMonthly] = useState(1000);
+  const [dcaYears, setDcaYears] = useState(5);
+  const [dcaAvgReturn, setDcaAvgReturn] = useState(25); // ejemplo BTC
+
+  useEffect(() => {
+    const saved = localStorage.getItem("pf-dashboard-v1");
+    if (saved) {
+      try {
+        const s = JSON.parse(saved);
+        setPrincipal(s.principal ?? 10000);
+        setRate(s.rate ?? 12);
+        setYears(s.years ?? 10);
+        setMonthly(s.monthly ?? 1000);
+        setCetesRate(s.cetesRate ?? 10);
+        setSofipoRate(s.sofipoRate ?? 14);
+        setDcaMonthly(s.dcaMonthly ?? 1000);
+        setDcaYears(s.dcaYears ?? 5);
+        setDcaAvgReturn(s.dcaAvgReturn ?? 25);
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    const toSave = {
+      principal,
+      rate,
+      years,
+      monthly,
+      cetesRate,
+      sofipoRate,
+      dcaMonthly,
+      dcaYears,
+      dcaAvgReturn,
+    };
+    localStorage.setItem("pf-dashboard-v1", JSON.stringify(toSave));
+  }, [principal, rate, years, monthly, cetesRate, sofipoRate, dcaMonthly, dcaYears, dcaAvgReturn]);
+
+  // Datos para gráficos
+  const crecimientoData = useMemo(() => {
+    const pts = [];
+    for (let y = 0; y <= years; y++) {
+      const fv = futureValue({
+        principal,
+        annualRate: rate / 100,
+        years: y,
+        monthlyContribution: monthly,
+      });
+      pts.push({ year: y, valor: Math.round(fv) });
+    }
+    return pts;
+  }, [principal, rate, years, monthly]);
+
+  const comparadorData = useMemo(() => {
+    const pts = [];
+    for (let y = 0; y <= years; y++) {
+      const cetes = futureValue({
+        principal,
+        annualRate: cetesRate / 100,
+        years: y,
+        monthlyContribution: monthly,
+      });
+      const sofipo = futureValue({
+        principal,
+        annualRate: sofipoRate / 100,
+        years: y,
+        monthlyContribution: monthly,
+      });
+      pts.push({ year: y, CETES: Math.round(cetes), SOFIPO: Math.round(sofipo) });
+    }
+    return pts;
+  }, [principal, monthly, years, cetesRate, sofipoRate]);
+
+  const dcaData = useMemo(() => {
+    // Modelado simple: rend. promedio anual fijo (geométrico) para estimar
+    const pts = [];
+    let totalAportado = 0;
+    let valor = 0;
+    const monthlyRate = Math.pow(1 + dcaAvgReturn / 100, 1 / 12) - 1;
+    for (let m = 0; m <= dcaYears * 12; m++) {
+      if (m > 0) {
+        valor = valor * (1 + monthlyRate) + dcaMonthly;
+        totalAportado += dcaMonthly;
+      }
+      if (m % 12 === 0) {
+        pts.push({
+          year: m / 12,
+          Valor: Math.round(valor),
+          Aportado: totalAportado,
+          Ganancia: Math.max(0, Math.round(valor - totalAportado)),
+        });
+      }
+    }
+    return pts;
+  }, [dcaMonthly, dcaYears, dcaAvgReturn]);
+
+  const fvCrecimiento = crecimientoData[crecimientoData.length - 1]?.valor ?? 0;
+  const totalAportado = principal + monthly * 12 * years;
+  const ganancia = Math.max(0, fvCrecimiento - totalAportado);
+
+  return (
+    <div
+      className="min-h-screen"
+      style={{ background: brand.bg, color: brand.text }}
+    >
+      {/* Header */}
+      <header className="px-6 md:px-10 py-6 border-b border-[#232733] sticky top-0 z-40" style={{ background: brand.bg }}>
+        <div className="max-w-7xl mx-auto flex items-center gap-4">
+          <div
+            className="w-12 h-12 rounded-full grid place-items-center font-black text-xl"
+            style={{ background: brand.panel, color: brand.gold, border: "1px solid #2a2f3b" }}
+          >
+            BF
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl md:text-2xl font-bold">Poder Finanzas – Dashboard</h1>
+              <span className="text-[10px] px-2 py-1 rounded-full border border-yellow-400/50" style={{ color: brand.gold }}>v1</span>
+            </div>
+            <p className="text-xs md:text-sm" style={{ color: brand.textDim }}>
+              "Haz que el dinero trabaje para ti, no tú para el dinero" – Proyecciones y comparadores para tus decisiones.
+            </p>
+          </div>
+          <a
+            className="text-xs md:text-sm px-4 py-2 rounded-xl border hover:bg-white/5"
+            style={{ borderColor: brand.gold, color: brand.gold }}
+            href="#"
+          >
+            benjamínfavela.com
+          </a>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-6 md:px-10 py-8">
+        {/* Tabs */}
+        <div className="flex flex-wrap gap-2 mb-6">
+          <TabButton active={tab === "crecimiento"} onClick={() => setTab("crecimiento")}>
+            Crecimiento con aportaciones
+          </TabButton>
+          <TabButton active={tab === "comparador"} onClick={() => setTab("comparador")}>
+            Comparador CETES vs SOFIPO
+          </TabButton>
+          <TabButton active={tab === "meta"} onClick={() => setTab("meta")}>
+            Meta de ahorro
+          </TabButton>
+          <TabButton active={tab === "dca"} onClick={() => setTab("dca")}>
+            DCA Cripto (estimado)
+          </TabButton>
+        </div>
+
+        {/* Resume cards */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+          <Card title="Valor futuro" subtitle="Escenario actual" className="md:col-span-1">
+            <div className="text-2xl font-bold" style={{ color: brand.gold }}>{currency(fvCrecimiento)}</div>
+          </Card>
+          <Card title="Aportado total" className="md:col-span-1">
+            <div className="text-xl font-semibold">{currency(totalAportado)}</div>
+          </Card>
+          <Card title="Ganancia estimada" className="md:col-span-1">
+            <div className="text-xl font-semibold" style={{ color: brand.gold }}>{currency(ganancia)}</div>
+          </Card>
+          <Card title="Horizonte" className="md:col-span-1">
+            <div className="text-xl font-semibold">{years} años</div>
+          </Card>
+        </div>
+
+        {/* Panels por pestaña */}
+        {tab === "crecimiento" && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <Card title="Parámetros" className="lg:col-span-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Inversión inicial" value={principal} onChange={setPrincipal} step={500} suffix="MXN" />
+                <Field label="Aportación mensual" value={monthly} onChange={setMonthly} step={100} suffix="MXN" />
+                <Field label="Rendimiento anual" value={rate} onChange={setRate} step={0.5} suffix="%" />
+                <Field label="Años" value={years} onChange={setYears} step={1} />
+              </div>
+              <div className="mt-4 text-xs" style={{ color: brand.textDim }}>
+                Fórmula: interés compuesto con aportaciones mensuales. Capitalización mensual.
+              </div>
+            </Card>
+
+            <Card title="Crecimiento en el tiempo" className="lg:col-span-2">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={crecimientoData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="gradGold" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={brand.gold} stopOpacity={0.55} />
+                        <stop offset="100%" stopColor={brand.gold} stopOpacity={0.05} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="#222831" strokeDasharray="3 3" />
+                    <XAxis dataKey="year" stroke={brand.textDim} tick={{ fontSize: 12 }} />
+                    <YAxis stroke={brand.textDim} tickFormatter={(v) => v >= 1000 ? `${Math.round(v/1000)}k` : String(v)} />
+                    <Tooltip formatter={(v) => currency(Number(v))} labelFormatter={(l) => `${l} años`} contentStyle={{ background: brand.panelSoft, border: "1px solid #2b3140", color: brand.text }} />
+                    <Area type="monotone" dataKey="valor" stroke={brand.gold} fill="url(#gradGold)" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {tab === "comparador" && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <Card title="Parámetros" className="lg:col-span-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Inversión inicial" value={principal} onChange={setPrincipal} step={500} suffix="MXN" />
+                <Field label="Aportación mensual" value={monthly} onChange={setMonthly} step={100} suffix="MXN" />
+                <Field label="Tasa CETES (anual)" value={cetesRate} onChange={setCetesRate} step={0.1} suffix="%" />
+                <Field label="Tasa SOFIPO (anual)" value={sofipoRate} onChange={setSofipoRate} step={0.1} suffix="%" />
+                <Field label="Años" value={years} onChange={setYears} step={1} />
+              </div>
+              <p className="mt-3 text-xs" style={{ color: brand.textDim }}>
+                Interés compuesto con aportaciones mensuales. Comisiones/ISR no consideradas.
+              </p>
+            </Card>
+
+            <Card title="CETES vs SOFIPO" className="lg:col-span-2">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={comparadorData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                    <CartesianGrid stroke="#222831" strokeDasharray="3 3" />
+                    <XAxis dataKey="year" stroke={brand.textDim} />
+                    <YAxis stroke={brand.textDim} tickFormatter={(v) => v >= 1000 ? `${Math.round(v/1000)}k` : String(v)} />
+                    <Tooltip formatter={(v) => currency(Number(v))} labelFormatter={(l) => `${l} años`} contentStyle={{ background: brand.panelSoft, border: "1px solid #2b3140", color: brand.text }} />
+                    <Legend />
+                    <Line type="monotone" dataKey="CETES" stroke="#9ca3af" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="SOFIPO" stroke={brand.gold} strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {tab === "meta" && (
+          <MetaGoalCard />
+        )}
+
+        {tab === "dca" && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <Card title="Parámetros DCA" className="lg:col-span-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Aportación mensual" value={dcaMonthly} onChange={setDcaMonthly} step={100} suffix="MXN" />
+                <Field label="Años" value={dcaYears} onChange={setDcaYears} step={1} />
+                <Field label="Rend. anual promedio" value={dcaAvgReturn} onChange={setDcaAvgReturn} step={0.5} suffix="%" />
+              </div>
+              <p className="mt-3 text-xs" style={{ color: brand.textDim }}>
+                Estimación simplificada para un activo volátil (p.ej. Bitcoin) usando rendimiento anual compuesto promedio.
+              </p>
+            </Card>
+            <Card title="Resultado estimado" className="lg:col-span-2">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={dcaData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                    <CartesianGrid stroke="#222831" strokeDasharray="3 3" />
+                    <XAxis dataKey="year" stroke={brand.textDim} />
+                    <YAxis stroke={brand.textDim} tickFormatter={(v) => v >= 1000 ? `${Math.round(v/1000)}k` : String(v)} />
+                    <Tooltip formatter={(v) => currency(Number(v))} labelFormatter={(l) => `${l} años`} contentStyle={{ background: brand.panelSoft, border: "1px solid #2b3140", color: brand.text }} />
+                    <Legend />
+                    <Bar dataKey="Aportado" fill="#9ca3af" />
+                    <Bar dataKey="Ganancia" fill={brand.gold} />
+                    <Bar dataKey="Valor" fill="#ffffff" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="mt-10 text-[11px] text-center" style={{ color: brand.textDim }}>
+          *Este dashboard es educativo; no constituye asesoría financiera. Ajusta tasas y plazos a tu realidad.
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// Subcomponent: Meta Goal -------------------------------------------
+function MetaGoalCard() {
+  const [meta, setMeta] = useState(250000);
+  const [ahorroMensual, setAhorroMensual] = useState(5000);
+  const [tasa, setTasa] = useState(10); // anual
+
+  const monthsNeeded = useMemo(() => {
+    const r = Math.pow(1 + tasa / 100, 1 / 12) - 1;
+    if (r === 0) return Math.ceil(meta / ahorroMensual);
+    const n = Math.log((meta * r) / ahorroMensual + 1) / Math.log(1 + r);
+    return Math.max(0, Math.ceil(n));
+  }, [meta, ahorroMensual, tasa]);
+
+  const years = Math.floor(monthsNeeded / 12);
+  const months = monthsNeeded % 12;
+
+  const data = useMemo(() => {
+    const arr = [];
+    const r = Math.pow(1 + tasa / 100, 1 / 12) - 1;
+    let val = 0;
+    for (let m = 0; m <= monthsNeeded; m++) {
+      if (m > 0) val = val * (1 + r) + ahorroMensual;
+      if (m % 3 === 0 || m === monthsNeeded) arr.push({ mes: m, valor: Math.round(val) });
+    }
+    return arr;
+  }, [monthsNeeded, tasa, ahorroMensual]);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <Card title="Define tu meta" className="lg:col-span-1">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Meta" value={meta} onChange={setMeta} step={1000} suffix="MXN" />
+          <Field label="Ahorro mensual" value={ahorroMensual} onChange={setAhorroMensual} step={100} suffix="MXN" />
+          <Field label="Rend. anual" value={tasa} onChange={setTasa} step={0.5} suffix="%" />
+        </div>
+        <div className="mt-4 text-sm">
+          <div>
+            <span className="opacity-70 mr-1">Tiempo estimado:</span>
+            <b style={{ color: brand.gold }}>{years} años {months ? `${months} meses` : ""}</b>
+          </div>
+        </div>
+      </Card>
+      <Card title="Camino hacia la meta" className="lg:col-span-2">
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+              <CartesianGrid stroke="#222831" strokeDasharray="3 3" />
+              <XAxis dataKey="mes" stroke={brand.textDim} tick={{ fontSize: 12 }} />
+              <YAxis stroke={brand.textDim} tickFormatter={(v) => v >= 1000 ? `${Math.round(v/1000)}k` : String(v)} />
+              <Tooltip formatter={(v) => currency(Number(v))} labelFormatter={(l) => `${l} meses`} contentStyle={{ background: brand.panelSoft, border: "1px solid #2b3140", color: brand.text }} />
+              <Line type="monotone" dataKey="valor" stroke={brand.gold} strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// Tailwind base (solo referencia):
+// Asegúrate de tener Tailwind habilitado en tu entorno. En CodeSandbox (React + Tailwind template) funciona directo.
